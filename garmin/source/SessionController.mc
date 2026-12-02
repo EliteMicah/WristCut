@@ -30,6 +30,8 @@ class SessionController {
     private const OUT_DWELL_S = 10;
     //! Minimum gap between alerts, and the reminder cadence while still out.
     private const OUT_REPEAT_S = 60;
+    //! Alerts per excursion, so staying out on purpose isn't buzzed all session.
+    private const OUT_MAX_ALERTS = 3;
     //! How long "Out of View" stays on screen.
     private const OUT_BANNER_S = 5;
     //! Closer than this the bearing is all GPS noise.
@@ -53,6 +55,7 @@ class SessionController {
     private var _cal as Dictionary? = null;
     private var _outSince as Number? = null;
     private var _lastAlert as Number = 0;
+    private var _alertCount as Number = 0;
     private var _bannerUntil as Number = 0;
 
     public function initialize() {
@@ -247,10 +250,12 @@ class SessionController {
 
     //! Turns the per-fix verdict into alerts: out for the whole dwell, and never more often
     //! than the repeat gap. That one rule covers edge flapping and the reminder while the
-    //! surfer stays out. Returns true when an alert is due at `now` (epoch seconds).
+    //! surfer stays out, capped at OUT_MAX_ALERTS until back in frame. Returns true when an
+    //! alert is due at `now` (epoch seconds).
     public function noteFix(out as Boolean, now as Number) as Boolean {
         if (!out) {
             _outSince = null;
+            _alertCount = 0;
             return false;
         }
         var since = _outSince;
@@ -258,10 +263,11 @@ class SessionController {
             since = now;
             _outSince = now;
         }
-        if (((now - since) < OUT_DWELL_S) || ((now - _lastAlert) < OUT_REPEAT_S)) {
+        if (((now - since) < OUT_DWELL_S) || ((now - _lastAlert) < OUT_REPEAT_S) || (_alertCount >= OUT_MAX_ALERTS)) {
             return false;
         }
         _lastAlert = now;
+        _alertCount += 1;
         return true;
     }
 
@@ -269,6 +275,7 @@ class SessionController {
         _cal = null;
         _outSince = null;
         _lastAlert = 0;
+        _alertCount = 0;
         _bannerUntil = 0;
         var stored = Application.Storage.getValue(CAL_KEY);
         if (!(stored instanceof Lang.Dictionary)) {

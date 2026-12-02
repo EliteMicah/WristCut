@@ -25,7 +25,7 @@ struct TidalLabsWatch_Watch_AppTests {
         #expect(!isOutOfView(north, lat: 33.0 + 100 * m, lon: -117.0 + 21 * m))
     }
 
-    @Test func alertNeedsDwellAndRespectsRepeatGap() {
+    @Test func alertNeedsDwellRespectsRepeatGapAndCaps() {
         var tracker = OutOfViewTracker()
         let steps: [(out: Bool, t: Double, alert: Bool)] = [
             (true, 0, false),
@@ -33,9 +33,12 @@ struct TidalLabsWatch_Watch_AppTests {
             (true, 10, true),     // dwell met
             (true, 30, false),    // still out, inside the repeat gap
             (true, 70, true),     // reminder
-            (false, 80, false),   // back in frame resets the dwell
-            (true, 135, false),   // out again, dwell restarts
-            (true, 145, true),
+            (true, 130, true),    // third and last
+            (true, 190, false),   // capped while still out
+            (true, 400, false),
+            (false, 410, false),  // back in frame resets the dwell and the cap
+            (true, 465, false),   // out again, dwell restarts
+            (true, 475, true),
         ]
         for step in steps {
             let alert = tracker.shouldAlert(out: step.out, at: step.t)

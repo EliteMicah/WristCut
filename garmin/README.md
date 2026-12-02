@@ -379,7 +379,7 @@ and queues nothing.
 
 While recording, every usable GPS fix is tested against that wedge in `onPosition`. Outside it for
 10 s straight: two long pulses and `OUT OF VIEW` in place of the recording screen for 5 s, repeated
-at most once a minute while still out. Within 15 m of the phone or beyond 1 km nothing fires. The
+at most once a minute while still out, 3 alerts max until back in frame. Within 15 m of the phone or beyond 1 km nothing fires. The
 tunables are the constants at the top of `SessionController` and mirror the Apple Watch app's
 `OutOfView.swift`. The calibration is dropped when the session ends.
 

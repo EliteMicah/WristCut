@@ -7,6 +7,7 @@ import Foundation
 
 let OUT_OF_VIEW_DWELL_SECONDS = 10.0        // continuously outside the wedge this long before alerting
 let OUT_OF_VIEW_REPEAT_SECONDS = 60.0       // minimum gap between alerts; also the reminder cadence while still out
+let OUT_OF_VIEW_MAX_ALERTS = 3              // per excursion, so staying out on purpose isn't buzzed all session
 let OUT_OF_VIEW_BANNER_SECONDS = 5.0        // how long "Out of View" stays on screen
 let OUT_OF_VIEW_MIN_METERS = 15.0           // closer than this the bearing is all GPS noise (walking past the phone)
 let OUT_OF_VIEW_MAX_METERS = 1000.0         // farther than this the calibration is for some other beach
@@ -56,17 +57,21 @@ nonisolated func isOutOfView(_ c: CameraCalibration, lat: Double, lon: Double) -
 }
 
 /// Turns the per-fix verdict into alerts: out for the whole dwell, and not more often than the repeat gap.
-/// The one rule covers both edge flapping and the reminder while the surfer stays out.
+/// The one rule covers both edge flapping and the reminder while the surfer stays out. Reminders stop after
+/// OUT_OF_VIEW_MAX_ALERTS until the surfer is back in frame.
 nonisolated struct OutOfViewTracker {
     private var outSince: Double?
     private var lastAlert = -Double.infinity
+    private var alertCount = 0
 
     mutating func shouldAlert(out: Bool, at t: Double) -> Bool {
-        guard out else { outSince = nil; return false }
+        guard out else { outSince = nil; alertCount = 0; return false }
         let since = outSince ?? t
         outSince = since
-        guard t - since >= OUT_OF_VIEW_DWELL_SECONDS, t - lastAlert >= OUT_OF_VIEW_REPEAT_SECONDS else { return false }
+        guard t - since >= OUT_OF_VIEW_DWELL_SECONDS, t - lastAlert >= OUT_OF_VIEW_REPEAT_SECONDS,
+              alertCount < OUT_OF_VIEW_MAX_ALERTS else { return false }
         lastAlert = t
+        alertCount += 1
         return true
     }
 }

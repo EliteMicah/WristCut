@@ -225,7 +225,7 @@ struct HomeView: View {
                             systemIcon: "gearshape.fill",
                             iconColor: .tlSand,
                             title: "Settings",
-                            subtitle: "Quality & storage",
+                            subtitle: nil,
                             action: onSettings
                         )
                     }

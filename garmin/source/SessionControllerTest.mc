@@ -56,7 +56,7 @@ function sessionStateMachine(logger as Test.Logger) as Boolean {
     return true;
 }
 
-//! The out-of-view alert: the wedge geometry and the dwell / repeat rule around it. The GPS
+//! The out-of-view alert: the wedge geometry and the dwell / repeat / cap rule around it. The GPS
 //! fixes themselves only exist on hardware, so this is the half that can be checked here.
 (:test)
 function outOfViewAlert(logger as Test.Logger) as Boolean {
@@ -86,8 +86,11 @@ function outOfViewAlert(logger as Test.Logger) as Boolean {
     Test.assertEqualMessage(controller.noteFix(true, t + 10), true, "dwell met");
     Test.assertEqualMessage(controller.noteFix(true, t + 30), false, "inside the repeat gap");
     Test.assertEqualMessage(controller.noteFix(true, t + 70), true, "reminder while still out");
-    Test.assertEqualMessage(controller.noteFix(false, t + 80), false, "back in frame");
-    Test.assertEqualMessage(controller.noteFix(true, t + 135), false, "dwell restarts");
-    Test.assertEqualMessage(controller.noteFix(true, t + 145), true, "second excursion alerts");
+    Test.assertEqualMessage(controller.noteFix(true, t + 130), true, "third and last");
+    Test.assertEqualMessage(controller.noteFix(true, t + 190), false, "capped while still out");
+    Test.assertEqualMessage(controller.noteFix(true, t + 400), false, "still capped");
+    Test.assertEqualMessage(controller.noteFix(false, t + 410), false, "back in frame resets the cap");
+    Test.assertEqualMessage(controller.noteFix(true, t + 465), false, "dwell restarts");
+    Test.assertEqualMessage(controller.noteFix(true, t + 475), true, "second excursion alerts");
     return true;
 }

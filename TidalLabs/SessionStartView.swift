@@ -176,7 +176,7 @@ struct SessionStartView: View {
             PaddleStepRow(
                 number: 1,
                 icon: "scope",
-                title: "Calibrate",
+                title: "Calibrate (Optional)",
                 detail: "Plant your phone facing the break, pick the lens you'll film with, then calibrate with the watch app open. Your watch buzzes if you drift out of frame.",
                 isLast: false
             ) {
