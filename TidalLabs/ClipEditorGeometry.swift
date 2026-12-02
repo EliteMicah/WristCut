@@ -37,6 +37,21 @@ func clampPan(_ p: CGPoint, zoom: Double) -> CGPoint {
     return CGPoint(x: min(l, max(-l, p.x)), y: min(l, max(-l, p.y)))
 }
 
+/// iOS Photos-style settle: zoom/pan so the crop's source region fills `margin` of the view,
+/// centered where the frame edges allow. Returns the new zoom, pan, and crop in the new view space;
+/// the source region (`sourceCropRect`) is unchanged.
+func fillCrop(_ crop: CGRect, zoom: Double, pan: CGPoint, margin: Double = 0.9,
+              maxZoom: Double = 4) -> (zoom: Double, pan: CGPoint, crop: CGRect) {
+    let s = sourceCropRect(crop: crop, zoom: zoom, pan: pan)
+    let z = min(maxZoom, max(1, zoom * margin / max(crop.width, crop.height)))
+    let v = 1 / z
+    let vx = min(max(0, s.midX - v / 2), 1 - v)
+    let vy = min(max(0, s.midY - v / 2), 1 - v)
+    let p = CGPoint(x: (0.5 - v / 2 - vx) * z, y: (0.5 - v / 2 - vy) * z)
+    let c = CGRect(x: (s.minX - vx) / v, y: (s.minY - vy) / v, width: s.width / v, height: s.height / v)
+    return (z, p, c)
+}
+
 /// Resize `c` to display aspect `a` (width/height in points) over a video of aspect `videoAspect`,
 /// keeping its center and staying inside 0…1. `nil` aspect = free-form, returned unchanged.
 func fitCrop(_ c: CGRect, aspect a: Double?, videoAspect: Double) -> CGRect {
@@ -90,6 +105,18 @@ func clipEditorSelfCheck() {
     let p = clampPan(CGPoint(x: 5, y: -5), zoom: 2)
     assert(abs(p.x - 0.5) < 1e-9 && abs(p.y + 0.5) < 1e-9, "pan clamped to ±(z−1)/2")
     assert(clampPan(CGPoint(x: 0.3, y: 0), zoom: 1) == .zero, "no pan at zoom 1")
+
+    // Fill: small centered crop zooms in, source region preserved, pan stays legal.
+    let small = CGRect(x: 0.6, y: 0.6, width: 0.3, height: 0.3)
+    let fl = fillCrop(small, zoom: 1, pan: .zero)
+    assert(abs(fl.zoom - 3) < 1e-9, "0.3 crop at 0.9 margin → 3x")
+    let before = sourceCropRect(crop: small, zoom: 1, pan: .zero)
+    let after = sourceCropRect(crop: fl.crop, zoom: fl.zoom, pan: fl.pan)
+    assert(abs(before.minX - after.minX) < 1e-9 && abs(before.width - after.width) < 1e-9, "fill keeps source")
+    assert(clampPan(fl.pan, zoom: fl.zoom) == fl.pan, "fill pan within limits")
+    assert(fl.crop.minX >= -1e-9 && fl.crop.maxX <= 1 + 1e-9, "filled crop stays in view")
+    let big = fillCrop(CGRect(x: 0, y: 0, width: 1, height: 1), zoom: 2, pan: .zero)
+    assert(big.zoom < 2, "crop filling the view zooms back out")
 
     // 9:16 crop inside a 16:9 video: normalized w/h = (9/16)/(16/9).
     let f = fitCrop(CGRect(x: 0.09, y: 0.09, width: 0.82, height: 0.82), aspect: 9.0 / 16, videoAspect: 16.0 / 9)

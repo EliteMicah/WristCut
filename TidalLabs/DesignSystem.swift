@@ -228,11 +228,12 @@ struct WaveStrip: View {
 
 struct WaveRule: View {
     var color: Color = .tlCyan
-    var width: CGFloat = 64
+    var width: CGFloat? = 64  // nil fills available width
     var body: some View {
         Canvas { ctx, size in
             var p = Path()
-            let pts: [(CGFloat, CGFloat)] = [(0,7),(10,3),(20,7),(30,3),(40,7),(50,3),(60,7),(70,3),(80,7)]
+            let pts: [(CGFloat, CGFloat)] = stride(from: 0, through: size.width + 10, by: 10)
+                .enumerated().map { ($1, $0.isMultiple(of: 2) ? 7 : 3) }
             p.move(to: .init(x: pts[0].0, y: pts[0].1))
             var i = 0
             while i + 1 < pts.count {

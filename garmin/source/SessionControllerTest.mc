@@ -55,3 +55,39 @@ function sessionStateMachine(logger as Test.Logger) as Boolean {
     Application.Storage.clearValues();
     return true;
 }
+
+//! The out-of-view alert: the wedge geometry and the dwell / repeat rule around it. The GPS
+//! fixes themselves only exist on hardware, so this is the half that can be checked here.
+(:test)
+function outOfViewAlert(logger as Test.Logger) as Boolean {
+    var controller = new $.SessionController();
+    // Camera looking due west with a 60 degree wedge. One metre of latitude, in degrees.
+    var m = 1.0d / 111320.0d;
+    var lat = 33.0d;
+    var lon = -117.0d;
+
+    Test.assertEqualMessage(controller.isOutside(lat, lon, 270.0d, 30.0d, lat, lon - (120 * m)),
+                            false, "100m west is dead centre");
+    Test.assertEqualMessage(controller.isOutside(lat, lon, 270.0d, 30.0d, lat + (100 * m), lon),
+                            true, "100m north is 90 degrees off axis");
+    Test.assertEqualMessage(controller.isOutside(lat, lon, 270.0d, 30.0d, lat, lon + (120 * m)),
+                            true, "behind the camera");
+    Test.assertEqualMessage(controller.isOutside(lat, lon, 270.0d, 30.0d, lat + (5 * m), lon),
+                            false, "too close to judge");
+    Test.assertEqualMessage(controller.isOutside(lat, lon, 270.0d, 30.0d, lat + 1.0d, lon),
+                            false, "another beach entirely");
+    // Heading 350 with the surfer at bearing 10 is 20 degrees off, inside the wedge.
+    Test.assertEqualMessage(controller.isOutside(lat, lon, 350.0d, 30.0d, lat + (100 * m), lon + (21 * m)),
+                            false, "wedge wraps across north");
+
+    var t = 1000000;
+    Test.assertEqualMessage(controller.noteFix(true, t), false, "no alert on the first fix out");
+    Test.assertEqualMessage(controller.noteFix(true, t + 9), false, "dwell not met");
+    Test.assertEqualMessage(controller.noteFix(true, t + 10), true, "dwell met");
+    Test.assertEqualMessage(controller.noteFix(true, t + 30), false, "inside the repeat gap");
+    Test.assertEqualMessage(controller.noteFix(true, t + 70), true, "reminder while still out");
+    Test.assertEqualMessage(controller.noteFix(false, t + 80), false, "back in frame");
+    Test.assertEqualMessage(controller.noteFix(true, t + 135), false, "dwell restarts");
+    Test.assertEqualMessage(controller.noteFix(true, t + 145), true, "second excursion alerts");
+    return true;
+}

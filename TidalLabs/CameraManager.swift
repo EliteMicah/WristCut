@@ -30,6 +30,7 @@ class CameraManager: NSObject, ObservableObject {
         cropAnalysisSelfCheck()
         clipEditorSelfCheck()
         garminPayloadSelfCheck()
+        calibrationSelfCheck()
         #endif
         setupWatchConnectivity()
         loadRecordings()
@@ -103,6 +104,21 @@ class CameraManager: NSObject, ObservableObject {
             && WCSession.default.activationState == .activated
             && WCSession.default.isPaired
             && WCSession.default.isWatchAppInstalled
+    }
+
+    /// Camera position + view wedge for the Apple Watch's out-of-view alert. sendMessage lands at once
+    /// when the watch app is open; transferUserInfo is the queued fallback, delivered when it next runs.
+    /// Not updateApplicationContext: every other push here replaces the whole context and would drop it.
+    func sendCalibrationToWatch(_ calibration: [String: Any]) {
+        guard WCSession.default.activationState == .activated else { return }
+        let message = ["calibration": calibration]
+        if WCSession.default.isReachable {
+            WCSession.default.sendMessage(message, replyHandler: nil, errorHandler: { _ in
+                WCSession.default.transferUserInfo(message)
+            })
+        } else {
+            WCSession.default.transferUserInfo(message)
+        }
     }
 
     func requestWatchSync() {

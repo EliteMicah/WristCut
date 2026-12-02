@@ -137,7 +137,11 @@ class SurfView extends WatchUi.View {
 
         if (_controller.isRecording()) {
             var ring = drawProgressRing(dc, sweep);
-            drawRecording(dc, top + ring, dc.getHeight() - margin - ring);
+            if (_controller.isOutOfView()) {
+                drawOutOfView(dc, top + ring, dc.getHeight() - margin - ring);
+            } else {
+                drawRecording(dc, top + ring, dc.getHeight() - margin - ring);
+            }
         } else {
             drawIdle(dc, top, dc.getHeight() - margin);
         }
@@ -178,6 +182,18 @@ class SurfView extends WatchUi.View {
         }
 
         drawStack(dc, rows, gaps, top, bottom);
+    }
+
+    //! Replaces the whole recording block for the few seconds SessionController holds the
+    //! banner up. Two short words on two lines so the type can stay large on every screen; the
+    //! 1s tick is what takes it down again.
+    private function drawOutOfView(dc as Graphics.Dc, top as Number, bottom as Number) as Void {
+        var font = isSmall(dc) ? Graphics.FONT_MEDIUM : Graphics.FONT_LARGE;
+        var color = accent(dc, SALMON);
+        drawStack(dc, [
+            [font, color, "OUT OF", PLAIN],
+            [font, color, "VIEW", PLAIN]
+        ] as Array<Array>, null, top, bottom);
     }
 
     private function drawRecording(dc as Graphics.Dc, top as Number, bottom as Number) as Void {

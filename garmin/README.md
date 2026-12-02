@@ -365,6 +365,27 @@ Connect, not to the phone, so **auto-follow crop falls back to full frame** on t
 The FIT file remains the delivery path for laps, GPS and HR to Garmin Connect, with no phone-app
 integration involved at all.
 
+## Out-of-view alert
+
+The one message that travels phone → watch. Before paddling out the user plants the phone, picks
+the lens and taps **Calibrate** in Tidal Labs iOS (`TidalLabs/CalibrationManager.swift`). The phone
+sends `{"calibration": {"lat", "lon", "heading", "halfAngle", "t"}}`: where the camera is, the
+compass bearing of the lens, and half its field of view, all in degrees.
+`Communications.registerForPhoneAppMessages` hands it to `SessionController.onPhoneMessage`, which
+keeps it in `Application.Storage` for the next session and buzzes once.
+
+**The watch app has to be open when Calibrate is tapped.** Connect IQ delivers only to a running app
+and queues nothing.
+
+While recording, every usable GPS fix is tested against that wedge in `onPosition`. Outside it for
+10 s straight: two long pulses and `OUT OF VIEW` in place of the recording screen for 5 s, repeated
+at most once a minute while still out. Within 15 m of the phone or beyond 1 km nothing fires. The
+tunables are the constants at the top of `SessionController` and mirror the Apple Watch app's
+`OutOfView.swift`. The calibration is dropped when the session ends.
+
+`SessionControllerTest.mc` covers the geometry and the dwell rule (`outOfViewAlert`). The message
+receipt and the GPS fixes themselves are hardware-only.
+
 ## Files
 
 ```

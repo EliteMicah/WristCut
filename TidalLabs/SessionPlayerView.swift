@@ -39,6 +39,30 @@ struct ThumbnailView: View {
     }
 }
 
+/// UIPinchGestureRecognizer for SwiftUI; hands back the recognizer and its touch midpoint in the
+/// attached view's local space.
+private struct PinchGesture: UIGestureRecognizerRepresentable {
+    let onChange: (UIPinchGestureRecognizer, CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPinchGestureRecognizer {
+        let r = UIPinchGestureRecognizer()
+        r.delegate = context.coordinator
+        return r
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    /// Lets the pinch run alongside the SwiftUI drag and taps instead of blocking them.
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ g: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+
+    func handleUIGestureRecognizerAction(_ r: UIPinchGestureRecognizer, context: Context) {
+        onChange(r, context.converter.location(in: .local))
+    }
+}
+
 // MARK: - AVPlayerLayer host (VideoPlayer brings its own chrome; the editor supplies its own)
 
 private struct PlayerLayerView: UIViewRepresentable {
@@ -204,6 +228,9 @@ struct SessionPlayerView: View {
     @State private var pan: CGPoint = .zero        // normalized to the on-screen video size
     @State private var pinchBase: Double = 1
     @State private var panBase: CGPoint = .zero
+    @State private var pinchAnchor: CGPoint = .zero
+    @State private var pinching = false
+    @State private var dragSkip: CGSize = .zero
 
     @State private var crop = defaultCrop
     @State private var cropBase = defaultCrop
@@ -222,20 +249,23 @@ struct SessionPlayerView: View {
 
     private var isCrop: Bool { tool == .crop }
     private var trimmed: Bool { trimIn > 0.001 || trimOut < 0.999 }
-    private var dirty: Bool { trimmed || zoom > 1.01 || appliedCrop != nil }
+    private var dirty: Bool { trimmed || appliedCrop != nil }
 
     /// What the crop tool's pending rect would cut, in source space.
     private var pendingSource: CGRect { sourceCropRect(crop: crop, zoom: zoom, pan: pan) }
-    /// What is on screen (and what exports): the applied crop, narrowed by the current zoom/pan.
-    private var effectiveSource: CGRect {
-        nestRect(visibleSourceRect(zoom: zoom, pan: pan),
-                 in: appliedCrop ?? CGRect(x: 0, y: 0, width: 1, height: 1))
-    }
     private func pixels(_ s: CGRect) -> CGSize {
         CGSize(width: (s.width * sourceSize.width).rounded(),
                height: (s.height * sourceSize.height).rounded())
     }
     private var cropPixels: CGSize { pixels(pendingSource) }
+    /// Applied crop, or a pending crop the user has moved off the default box (zoom included).
+    private var cropTouched: Bool {
+        if appliedCrop != nil { return true }
+        let d = fitCrop(defaultCrop, aspect: aspect.ratio, videoAspect: videoAspect)
+        let s = pendingSource
+        return [s.minX - d.minX, s.minY - d.minY, s.width - d.width, s.height - d.height]
+            .contains { abs($0) > 0.002 }
+    }
 
     /// Aspect of the frame on screen. The crop tool always works over the untouched frame, so an
     /// applied crop only reshapes the viewport outside it.
@@ -265,7 +295,6 @@ struct SessionPlayerView: View {
                         cropOverlay(video)
                     } else {
                         topBar(side: side)
-                        if zoom > 1.02 { zoomChip }
                     }
 
                     bottomBar(side: side)
@@ -295,6 +324,14 @@ struct SessionPlayerView: View {
             unhook()
             resetEdits()
             await load()
+        }
+        .task(id: crop) {
+            // Settle after the crop sits still ~2s, like iOS Photos. crop == cropBase means no
+            // drag is in progress (every gesture end syncs them).
+            guard isCrop else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, isCrop, crop == cropBase else { return }
+            settleCrop()
         }
         .onDisappear { teardown() }
         .alert("Delete Clip?", isPresented: $showDeleteAlert) {
@@ -330,7 +367,8 @@ struct SessionPlayerView: View {
         }
         .frame(width: full.width, height: full.height)
         .contentShape(Rectangle())
-        .gesture(isCrop ? nil : zoomPanGesture(video))
+        .gesture(isCrop ? nil : panGesture(video))
+        .gesture(pinchGesture(video))
         .onTapGesture(count: 2) {
             guard !isCrop else { return }
             withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
@@ -418,45 +456,49 @@ struct SessionPlayerView: View {
         withTransaction(t) { index = i }
     }
 
-    private func zoomPanGesture(_ video: CGRect) -> some Gesture {
-        let magnify = MagnifyGesture()
-            .onChanged { g in
-                zoom = min(4, max(1, pinchBase * Double(g.magnification)))
-                pan = clampPan(pan, zoom: zoom)
-            }
-            .onEnded { _ in pinchBase = zoom }
-        let drag = DragGesture()
-            .onChanged { g in
-                guard zoom > 1 else { return }
-                pan = clampPan(CGPoint(x: panBase.x + g.translation.width / video.width,
-                                       y: panBase.y + g.translation.height / video.height), zoom: zoom)
-            }
-            .onEnded { _ in if zoom > 1 { panBase = pan } }
-        return magnify.simultaneously(with: drag)
-    }
-
-    private var zoomChip: some View {
-        HStack(spacing: 10) {
-            Text(String(format: "%.1f×", zoom))
-                .font(.bricolage(14)).kerning(-0.2).foregroundStyle(.white)
-            Text("BAKED INTO EXPORT")
-                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                .tracking(0.8).foregroundStyle(.white.opacity(0.55))
-            Button {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                    zoom = 1; pan = .zero; pinchBase = 1; panBase = .zero
-                }
-            } label: {
-                Text("Reset")
-                    .font(.hanken(11.5, weight: .bold)).foregroundStyle(.white)
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(.white.opacity(0.16), in: Capsule())
+    private func pinchGesture(_ video: CGRect) -> PinchGesture {
+        // Finger midpoint as a fraction of the video, relative to its center (same space as `pan`).
+        func norm(_ p: CGPoint) -> CGPoint {
+            CGPoint(x: (p.x - video.midX) / video.width, y: (p.y - video.midY) / video.height)
+        }
+        // UIKit pinch, not MagnifyGesture: it reports the live midpoint between the fingers, so the
+        // frame point under them stays put while they move, giving pan and zoom in one gesture.
+        return PinchGesture { r, loc in
+            guard !isCrop else { return }
+            let d = norm(loc)
+            switch r.state {
+            case .began:
+                pinching = true
+                pinchBase = zoom
+                pinchAnchor = CGPoint(x: (d.x - pan.x) / zoom, y: (d.y - pan.y) / zoom)
+            case .changed:
+                // One finger lifted mid-pinch: midpoint jumps to the remaining finger, so hold still.
+                guard r.numberOfTouches == 2 else { return }
+                zoom = min(4, max(1, pinchBase * Double(r.scale)))
+                pan = clampPan(CGPoint(x: d.x - pinchAnchor.x * zoom,
+                                       y: d.y - pinchAnchor.y * zoom), zoom: zoom)
+            default:
+                pinching = false
+                pinchBase = zoom
+                panBase = pan
             }
         }
-        .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 6)
-        .background(.black.opacity(0.5), in: Capsule())
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .padding(.top, 24)
+    }
+
+    private func panGesture(_ video: CGRect) -> some Gesture {
+        DragGesture()
+            .onChanged { g in
+                // Pinch owns pan while two fingers are down; resume from here when one lifts.
+                if pinching { dragSkip = g.translation; return }
+                guard zoom > 1 else { return }
+                pan = clampPan(CGPoint(x: panBase.x + (g.translation.width - dragSkip.width) / video.width,
+                                       y: panBase.y + (g.translation.height - dragSkip.height) / video.height),
+                               zoom: zoom)
+            }
+            .onEnded { _ in
+                dragSkip = .zero
+                if zoom > 1 { panBase = pan }
+            }
     }
 
     // MARK: top bar
@@ -646,13 +688,8 @@ struct SessionPlayerView: View {
                                 .frame(width: 38, height: 38)
                                 .background(.white.opacity(0.15), in: Circle())
                         }
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(String(format: "%.1fs", (trimOut - trimIn) * duration))
-                                .font(.bricolage(20)).kerning(-0.4).foregroundStyle(Color.tlSand)
-                            Text("SELECTED OF \(fmt(duration))")
-                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                                .tracking(0.9).foregroundStyle(.white.opacity(0.5))
-                        }
+                        Text(String(format: "%.1fs", (trimOut - trimIn) * duration))
+                            .font(.bricolage(20)).kerning(-0.4).foregroundStyle(Color.tlSand)
                     case .watch:
                         Text("PINCH TO ZOOM · DRAG TO PAN")
                             .font(.system(size: 9.5, weight: .medium, design: .monospaced))
@@ -840,6 +877,7 @@ struct SessionPlayerView: View {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                     aspect = a
                     crop = fitCrop(crop, aspect: a.ratio, videoAspect: videoAspect)
+                    cropBase = crop
                 }
             }
 
@@ -848,6 +886,7 @@ struct SessionPlayerView: View {
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
                         zoom = 1; pan = .zero; pinchBase = 1; panBase = .zero
                         crop = fitCrop(autoCrop, aspect: aspect.ratio, videoAspect: videoAspect)
+                        cropBase = crop
                     }
                     say("Auto-framed from the GPS track")
                 } label: {
@@ -866,7 +905,7 @@ struct SessionPlayerView: View {
             }
             Spacer(minLength: 0)
 
-            if appliedCrop != nil {
+            if cropTouched {
                 Button(action: clearCrop) {
                     Text("Reset Crop")
                         .font(.hanken(13, weight: .bold)).foregroundStyle(.white)
@@ -1046,6 +1085,17 @@ struct SessionPlayerView: View {
     private func setAppliedCrop(_ rect: CGRect?) {
         appliedCrop = rect
         onCropChange?(recording.id, rect)
+    }
+
+    /// Zooms the view so the pending crop fills it. The source region it cuts doesn't move.
+    private func settleCrop() {
+        let f = fillCrop(crop, zoom: zoom, pan: pan)
+        guard abs(f.zoom - zoom) > 0.01 || abs(f.pan.x - pan.x) > 0.005 || abs(f.pan.y - pan.y) > 0.005
+        else { return }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) {
+            zoom = f.zoom; pan = f.pan; pinchBase = f.zoom; panBase = f.pan
+            crop = f.crop; cropBase = f.crop
+        }
     }
 
     /// Bakes the pending rect into the viewer and the export. Source stays untouched on disk.
@@ -1246,7 +1296,7 @@ struct SessionPlayerView: View {
 
     // MARK: export
 
-    /// Exports exactly what is on screen: the visible region at its own source resolution, so the
+    /// Exports the applied crop (viewer zoom is preview only) at its own source resolution, so the
     /// crop decides the shape. Even dimensions, H.264 rejects odd ones.
     private func exportSize(_ s: CGRect) -> CGSize {
         let p = pixels(s)
@@ -1263,7 +1313,7 @@ struct SessionPlayerView: View {
             say("Photos permission denied."); return
         }
 
-        let source = effectiveSource
+        let source = appliedCrop ?? CGRect(x: 0, y: 0, width: 1, height: 1)
         let range = CMTimeRange(start: CMTime(seconds: trimIn * duration, preferredTimescale: 600),
                                 end: CMTime(seconds: trimOut * duration, preferredTimescale: 600))
         let size = exportSize(source)

@@ -211,17 +211,6 @@ private struct FavoriteClipCard: View {
                 }
                 Spacer()
             }
-
-            Circle()
-                .fill(.white.opacity(0.92))
-                .frame(width: 46, height: 46)
-                .overlay(
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color.tlInk)
-                        .offset(x: 2)
-                )
-                .shadow(color: .black.opacity(0.3), radius: 10, x: 0, y: 5)
         }
         .aspectRatio(16.0 / 9.0, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 20))

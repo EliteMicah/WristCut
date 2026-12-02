@@ -59,6 +59,7 @@ class CommandSender: NSObject, ObservableObject {
     @Published var sessionWaveCount: Int = 0
     @Published var isSyncing = false
     @Published var syncFeedback = ""
+    @Published var outOfView = false
     private var waveDurationSeconds: Double = 60.0
     private var maxRecordingMinutes: Double = 60.0
     private var countdownTask: Task<Void, Never>?
@@ -79,6 +80,13 @@ class CommandSender: NSObject, ObservableObject {
     private var activeSessionStart: Date?
     private var activeSessionTimestamps: [WaveTimestamp] = []
     private var activeSessionGPS: [GPSFix] = []
+
+    // Camera position + view wedge from the iPhone's calibration step. Kept in UserDefaults so it
+    // outlives a process death mid-session, and dropped when the session it was made for ends.
+    private static let calibrationKey = "cameraCalibration"
+    private var calibration: CameraCalibration?
+    private var outOfViewTracker = OutOfViewTracker()
+    private var outOfViewTask: Task<Void, Never>?
 
     // Completed sessions persisted until phone confirms receipt
     private var completedSessions: [WatchSurfSession] {
@@ -108,6 +116,9 @@ class CommandSender: NSObject, ObservableObject {
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
         locationManager.requestWhenInUseAuthorization()
         restoreActiveSession()
+        if let data = UserDefaults.standard.data(forKey: Self.calibrationKey) {
+            calibration = try? JSONDecoder().decode(CameraCalibration.self, from: data)
+        }
         // HealthKit auth requested from the view's .task (app active), not here — see ContentView body.
     }
 
@@ -157,6 +168,57 @@ class CommandSender: NSObject, ObservableObject {
             if i < count - 1 {
                 try? await Task.sleep(nanoseconds: 175_000_000)
             }
+        }
+    }
+
+    // Deliberately unlike the wave-log double tap and the three-tap session end.
+    private func playOutOfViewHaptics() async {
+        for i in 0..<3 {
+            WKInterfaceDevice.current().play(.failure)
+            if i < 2 {
+                try? await Task.sleep(nanoseconds: 600_000_000)
+            }
+        }
+    }
+
+    fileprivate func applyCalibration(_ new: CameraCalibration) {
+        calibration = new
+        outOfViewTracker = OutOfViewTracker()
+        if let data = try? JSONEncoder().encode(new) {
+            UserDefaults.standard.set(data, forKey: Self.calibrationKey)
+        }
+        if sessionActive {
+            statusMessage = "Calibrated"
+            Task {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if sessionActive, statusMessage == "Calibrated" { statusMessage = "" }
+            }
+        } else {
+            showSyncFeedback("Calibrated")
+        }
+        Task { await playHaptics(count: 1) }
+    }
+
+    private func clearCalibration() {
+        calibration = nil
+        outOfViewTracker = OutOfViewTracker()
+        outOfViewTask?.cancel()
+        outOfViewTask = nil
+        outOfView = false
+        UserDefaults.standard.removeObject(forKey: Self.calibrationKey)
+    }
+
+    fileprivate func checkOutOfView(lat: Double, lon: Double, t: Double) {
+        guard let cal = calibration, let start = activeSessionStart,
+              start.timeIntervalSince1970 - cal.t < CALIBRATION_MAX_AGE_SECONDS,
+              outOfViewTracker.shouldAlert(out: isOutOfView(cal, lat: lat, lon: lon), at: t) else { return }
+        outOfViewTask?.cancel()
+        outOfView = true
+        Task { await playOutOfViewHaptics() }
+        outOfViewTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(OUT_OF_VIEW_BANNER_SECONDS * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            outOfView = false
         }
     }
 
@@ -340,6 +402,7 @@ class CommandSender: NSObject, ObservableObject {
         activeSessionStart = nil
         activeSessionTimestamps = []
         activeSessionGPS = []
+        clearCalibration()
         resetSessionState()
     }
 
@@ -524,6 +587,18 @@ extension CommandSender: WCSessionDelegate {
         if message["requestSync"] as? Bool == true {
             Task { @MainActor in self.sendPendingSessions() }
         }
+        receiveCalibration(message)
+    }
+
+    // The phone falls back to transferUserInfo when the watch app is not in the foreground.
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        receiveCalibration(userInfo)
+    }
+
+    private nonisolated func receiveCalibration(_ message: [String: Any]) {
+        guard let payload = message["calibration"] as? [String: Any],
+              let cal = CameraCalibration(payload: payload) else { return }
+        Task { @MainActor in self.applyCalibration(cal) }
     }
 }
 
@@ -532,9 +607,12 @@ extension CommandSender: WCSessionDelegate {
 extension CommandSender: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         let fixes = locations.map { GPSFix(t: $0.timestamp.timeIntervalSince1970, lat: $0.coordinate.latitude, lon: $0.coordinate.longitude) }
+        let latest = locations.last { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= OUT_OF_VIEW_MAX_FIX_ERROR_METERS }
+            .map { GPSFix(t: $0.timestamp.timeIntervalSince1970, lat: $0.coordinate.latitude, lon: $0.coordinate.longitude) }
         Task { @MainActor in
             guard self.sessionActive else { return }
             self.activeSessionGPS.append(contentsOf: fixes)
+            if let latest { self.checkOutOfView(lat: latest.lat, lon: latest.lon, t: latest.t) }
         }
     }
 
@@ -826,14 +904,27 @@ struct ContentView: View {
     private var crownRing: some View {
         ZStack {
             Circle()
-                .stroke(Color.white.opacity(0.08), lineWidth: 8)
+                .stroke(sender.outOfView ? Color.tlDanger.opacity(0.75) : Color.white.opacity(0.08), lineWidth: 8)
             Circle()
                 .trim(from: 0, to: barProgress)
                 .stroke(Color.tlCyan, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.linear(duration: 0.05), value: barProgress)
 
-            if sender.isSending {
+            if sender.outOfView {
+                // Takes the whole middle of the ring for OUT_OF_VIEW_BANNER_SECONDS, over the clock and
+                // any one-shot status: it is the one message that has to be read at a glance.
+                VStack(spacing: 2) {
+                    Image(systemName: "eye.slash.fill")
+                        .font(.system(size: 18, weight: .bold))
+                    Text("Out of View")
+                        .font(.system(size: 17, weight: .heavy, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+                .foregroundStyle(Color.tlDangerInk)
+                .padding(.horizontal, 12)
+            } else if sender.isSending {
                 ProgressView().tint(.white)
             } else if sender.statusMessage.isEmpty, let start = sender.sessionStartTime {
                 Text(Self.elapsed(since: start, now: now))

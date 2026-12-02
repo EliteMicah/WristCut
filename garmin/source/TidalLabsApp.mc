@@ -1,4 +1,5 @@
 import Toybox.Application;
+import Toybox.Communications;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
@@ -9,6 +10,10 @@ class TidalLabsApp extends Application.AppBase {
     public function initialize() {
         AppBase.initialize();
         _controller = new SessionController();
+        // The iPhone's calibration step pushes the camera position for the out-of-view alert.
+        if (Communications has :registerForPhoneAppMessages) {
+            Communications.registerForPhoneAppMessages(_controller.method(:onPhoneMessage));
+        }
     }
 
     public function onStart(state as Dictionary?) as Void {

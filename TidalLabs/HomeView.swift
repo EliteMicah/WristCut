@@ -218,7 +218,7 @@ struct HomeView: View {
                             systemIcon: "film.fill",
                             iconColor: .tlCyan,
                             title: "Waves",
-                            subtitle: "\(sessions.count) session\(sessions.count == 1 ? "" : "s")",
+                            subtitle: nil,
                             action: onSessions
                         )
                         HomeSecondaryCard(
@@ -229,6 +229,7 @@ struct HomeView: View {
                             action: onSettings
                         )
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 22)
                     .padding(.top, 12)
 
@@ -262,7 +263,7 @@ private struct HomeSecondaryCard: View {
     let systemIcon: String
     let iconColor: Color
     let title: String
-    let subtitle: String
+    let subtitle: String?
     let action: () -> Void
 
     var body: some View {
@@ -276,14 +277,16 @@ private struct HomeSecondaryCard: View {
                     .foregroundStyle(Color.tlDynamicInk(scheme))
                     .kerning(-0.3)
                     .padding(.top, 10)
-                Text(subtitle)
-                    .font(.hanken(12.5, weight: .semibold))
-                    .foregroundStyle(Color.tlDynamicInkFaint(scheme))
-                    .padding(.top, 2)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.hanken(12.5, weight: .semibold))
+                        .foregroundStyle(Color.tlDynamicInkFaint(scheme))
+                        .padding(.top, 2)
+                }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(scheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.80))
             .clipShape(RoundedRectangle(cornerRadius: 22))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.tlDynamicHairline(scheme), lineWidth: 1))

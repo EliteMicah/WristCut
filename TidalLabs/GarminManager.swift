@@ -144,6 +144,22 @@ final class GarminManager: NSObject, ObservableObject {
         return list
     }
 
+    // MARK: - Outgoing calibration
+
+    /// Camera position + view wedge for the watch's out-of-view alert. Connect IQ only delivers to a
+    /// running app and queues nothing, so the Tidal Labs watch app has to be open on the wrist. Sent
+    /// to every listing id for the same reason all three are registered: only one is installed, and
+    /// the other two fail harmlessly with AppNotFound.
+    func sendCalibration(_ calibration: [String: Any]) {
+        for app in apps {
+            ConnectIQ.sharedInstance()?.sendMessage(["calibration": calibration], to: app, progress: { _, _ in },
+                                                    completion: { result in
+                guard result == .success else { return }
+                Task { @MainActor in self.statusMessage = "Watch calibrated" }
+            })
+        }
+    }
+
     // MARK: - Incoming waves
 
     /// One finished surf session as the watch sends it: epoch seconds throughout, one wave time per

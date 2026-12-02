@@ -656,7 +656,7 @@
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "TidalLabs talks to your Garmin watch over Bluetooth to pull the waves you logged in the water.";
 				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "TidalLabs talks to your Garmin watch over Bluetooth to pull the waves you logged in the water.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "TidalLabs records surf sessions via your watch. Your camera stays on while you're in the water.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TidalLabs uses your location to tag sessions with the nearest surf spot.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TidalLabs uses your location to tag sessions with the nearest surf spot and to tell your watch where the camera is.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "TidalLabs records audio with your surf session videos.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "TidalLabs saves your surf session recordings to your photo library.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "TidalLabs reads your video directly to extract wave clips without copying the full file to your device.";
@@ -674,7 +674,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.3;
-				MARKETING_VERSION = 2.2;
+				MARKETING_VERSION = 2.3;
 				OTHER_LDFLAGS = "-ObjC";
 				PRODUCT_BUNDLE_IDENTIFIER = "Micah-Woodring.TidalLabs";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -713,7 +713,7 @@
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "TidalLabs talks to your Garmin watch over Bluetooth to pull the waves you logged in the water.";
 				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "TidalLabs talks to your Garmin watch over Bluetooth to pull the waves you logged in the water.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "TidalLabs records surf sessions via your watch. Your camera stays on while you're in the water.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TidalLabs uses your location to tag sessions with the nearest surf spot.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TidalLabs uses your location to tag sessions with the nearest surf spot and to tell your watch where the camera is.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "TidalLabs records audio with your surf session videos.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "TidalLabs saves your surf session recordings to your photo library.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "TidalLabs reads your video directly to extract wave clips without copying the full file to your device.";
@@ -731,7 +731,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.3;
-				MARKETING_VERSION = 2.2;
+				MARKETING_VERSION = 2.3;
 				OTHER_LDFLAGS = "-ObjC";
 				PRODUCT_BUNDLE_IDENTIFIER = "Micah-Woodring.TidalLabs";
 				PRODUCT_NAME = "$(TARGET_NAME)";
